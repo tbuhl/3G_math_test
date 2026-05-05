@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional
 from .task_generator import create_task_bank
 
 DEFAULT_DB_PATH = Path("data/delprove1_tasks.db")
+CONTENT_VERSION = "2026-04-clean-exam-bank-v1"
+DEFAULT_TASK_COUNT = 1200
 
 
 def utc_now_iso() -> str:
@@ -68,12 +70,18 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
         CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_name);
         CREATE INDEX IF NOT EXISTS idx_attempts_user_task ON attempts(user_name, task_id);
+
+        CREATE TABLE IF NOT EXISTS metadata (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         """
     )
     conn.commit()
 
 
 def seed_tasks(conn: sqlite3.Connection, tasks: List[Dict[str, Any]]) -> None:
+    conn.execute("DELETE FROM tasks")
     rows = [
         (
             task["id"],
@@ -98,15 +106,39 @@ def seed_tasks(conn: sqlite3.Connection, tasks: List[Dict[str, Any]]) -> None:
         """,
         rows,
     )
+    conn.execute(
+        """
+        INSERT INTO metadata (key, value)
+        VALUES ('content_version', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (CONTENT_VERSION,),
+    )
     conn.commit()
 
 
 def ensure_seeded(
-    conn: sqlite3.Connection, min_tasks: int = 1000, seed: int = 20260228
+    conn: sqlite3.Connection, min_tasks: int = DEFAULT_TASK_COUNT, seed: int = 20260228
 ) -> int:
     row = conn.execute("SELECT COUNT(*) AS c FROM tasks").fetchone()
     current = int(row["c"]) if row else 0
-    if current >= min_tasks:
+    version_row = conn.execute(
+        "SELECT value FROM metadata WHERE key = 'content_version'"
+    ).fetchone()
+    version = str(version_row["value"]) if version_row else ""
+    bad_row = conn.execute(
+        """
+        SELECT COUNT(*) AS c
+        FROM tasks
+        WHERE prompt LIKE '%+ -%'
+           OR prompt GLOB '*[^0-9]0x*'
+           OR prompt GLOB '*[^0-9]1x*'
+           OR prompt LIKE '% * %'
+        """
+    ).fetchone()
+    bad_count = int(bad_row["c"]) if bad_row else 0
+
+    if current >= min_tasks and version == CONTENT_VERSION and bad_count == 0:
         return current
 
     tasks = create_task_bank(total_tasks=min_tasks, seed=seed)
@@ -143,6 +175,7 @@ def fetch_random_task(
     conn: sqlite3.Connection,
     user_name: str,
     topic: Optional[str] = None,
+    difficulty: Optional[int] = None,
     unseen_only: bool = True,
 ) -> Dict[str, Any]:
     params: List[Any] = [user_name]
@@ -151,6 +184,9 @@ def fetch_random_task(
     if topic and topic != "Alle emner":
         where_parts.append("t.topic = ?")
         params.append(topic)
+    if difficulty:
+        where_parts.append("t.difficulty = ?")
+        params.append(int(difficulty))
 
     where_sql = ""
     if where_parts:
@@ -175,9 +211,15 @@ def fetch_random_task(
 
     params_all: List[Any] = []
     where_sql_all = ""
+    where_parts_all = []
     if topic and topic != "Alle emner":
-        where_sql_all = "WHERE topic = ?"
+        where_parts_all.append("topic = ?")
         params_all.append(topic)
+    if difficulty:
+        where_parts_all.append("difficulty = ?")
+        params_all.append(int(difficulty))
+    if where_parts_all:
+        where_sql_all = "WHERE " + " AND ".join(where_parts_all)
 
     row = conn.execute(
         f"""
@@ -334,3 +376,41 @@ def get_user_aggregate(conn: sqlite3.Connection, user_name: str) -> Dict[str, An
         "earned": float(row["earned"] or 0.0),
         "max_points": float(row["max_points"] or 0.0),
     }
+
+
+def get_topic_mastery(conn: sqlite3.Connection, user_name: str) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT
+            t.topic,
+            COUNT(DISTINCT t.id) AS task_count,
+            COUNT(a.id) AS attempts,
+            SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+            SUM(a.earned_points) AS earned,
+            SUM(a.max_points) AS max_points
+        FROM tasks t
+        LEFT JOIN attempts a
+          ON a.task_id = t.id AND a.user_name = ?
+        GROUP BY t.topic
+        ORDER BY t.topic
+        """,
+        (user_name,),
+    ).fetchall()
+
+    result = []
+    for row in rows:
+        max_points = float(row["max_points"] or 0.0)
+        earned = float(row["earned"] or 0.0)
+        pct = 0.0 if max_points <= 0 else (earned / max_points) * 100
+        result.append(
+            {
+                "topic": row["topic"],
+                "task_count": int(row["task_count"] or 0),
+                "attempts": int(row["attempts"] or 0),
+                "correct": int(row["correct"] or 0),
+                "earned": earned,
+                "max_points": max_points,
+                "pct": pct,
+            }
+        )
+    return result

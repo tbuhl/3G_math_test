@@ -8,14 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from matgame.db import DEFAULT_DB_PATH, connect, init_schema, seed_tasks
+from matgame.db import DEFAULT_DB_PATH, DEFAULT_TASK_COUNT, connect, init_schema, seed_tasks
 from matgame.task_generator import create_task_bank
 
 
 if __name__ == "__main__":
     conn = connect(DEFAULT_DB_PATH)
     init_schema(conn)
-    tasks = create_task_bank(total_tasks=1000, seed=20260228)
+    tasks = create_task_bank(total_tasks=DEFAULT_TASK_COUNT, seed=20260228)
     seed_tasks(conn, tasks)
     count = len(tasks)
 

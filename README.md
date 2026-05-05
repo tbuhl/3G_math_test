@@ -4,10 +4,13 @@ Denne app laver en lokal opgavedatabase med delprøve-1 opgaver (Matematik A, 3.
 
 ## Funktioner
 
-- Opgaver med 10 point pr. opgave
-- Opgavetyper fra delprøve 1 (algebra, ligninger, differentialregning, integral, monotoni, normalfordeling, vektorfunktioner, trigonometriske funktioner)
+- 1200 opgaver med 10 point pr. opgave
+- Opgavetyper inspireret af delprøve 1 og de lokale prøvesæt i `tests/`
+- Renere matematisk notation i opgaveteksterne med LaTeX, fx `t^2 - t` i stedet for `t^2 + -t`
+- Opgavetyper: algebra, ligninger, differentialregning, integralregning, monotoniforhold, normalfordeling, vektorfunktioner, differentialligninger, funktioner af to variable, analytisk geometri og kombinatorik
 - Gamification:
-  - XP, level, streak, badge
+  - XP, level, streak, badge og emneoversigt
+  - Træning, sprint og bossrunde
   - Første hint gratis
   - Flere hints koster point i opgaven
 - Mellemregnings-tjek undervejs
@@ -29,6 +32,14 @@ Det opretter:
 
 - `data/delprove1_tasks.db`
 - `data/delprove1_tasks.json`
+
+## Valider opgavebanken
+
+```bash
+python scripts/validate_tasks.py
+```
+
+Valideringen tjekker bl.a. for de gamle notationstyper som `+ -`, `0x` og `1x`, og at hvert facit kan godkendes af appens evaluator.
 
 ## Kør app
 
